@@ -1,6 +1,7 @@
 import gi
 from gi.repository import GLib
 import pathlib
+import sys
 from time import time
 
 gi.require_version("Gtk", "4.0")
@@ -8,6 +9,13 @@ gi.require_version("Spiel", "1.0")
 gi.require_version("Adw", "1")
 gi.require_version("Pango", "1.0")
 from gi.repository import Spiel, Gtk, Adw, Gdk, Pango
+
+try:
+    from dbus.mainloop.glib import DBusGMainLoop
+    import dbus  # noqa: F401  (needed to make the service module importable)
+    DBUS_AVAILABLE = True
+except ImportError:
+    DBUS_AVAILABLE = False
 
 CSS = """
 .overlay-button {
@@ -79,6 +87,23 @@ class SpielItApp(Adw.Application):
         self.speaker.connect("sentence-started", self._on_range_started_cb)
 
         self.voices_select.set_model(self.speaker.props.voices)
+
+        # D-Bus service for external control (play/pause/stop)
+        if DBUS_AVAILABLE:
+            try:
+                DBusGMainLoop(set_as_default=True)
+                try:
+                    from .dbus_service import SpeechDbusService
+                except ImportError:
+                    # Running as a script (not as part of the package)
+                    import sys as _sys
+                    _sys.path.insert(0, str(pathlib.Path(__file__).parent))
+                    from dbus_service import SpeechDbusService
+                self.dbus_service = SpeechDbusService(self)
+                print("D-Bus service ready on session bus", file=sys.stderr)
+            except Exception as e:
+                print(f"Could not register D-Bus service: {e}", file=sys.stderr)
+                self.dbus_service = None
 
         self.current_spoken_range = [None, None]
         self.buffer.create_tag("current-range", underline=Pango.Underline.SINGLE)
