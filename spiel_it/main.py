@@ -139,9 +139,7 @@ class SpielItApp(Adw.Application):
             else:
                 self.playpause_button.set_icon_name("media-playback-start")
                 self.stop_button.set_visible(False)
-                begin_iter, end_iter = self.current_spoken_range
-                if begin_iter is not None and end_iter is not None:
-                    self.buffer.remove_tag_by_name("current-range", begin_iter, end_iter)
+                self._clear_current_range()
 
         if param.name == "paused" and self.speaker.props.speaking:
             if not self.speaker.props.paused:
@@ -153,15 +151,34 @@ class SpielItApp(Adw.Application):
         self.playpause_button.set_icon_name("media-playback-pause")
         self.stop_button.set_visible(True)
 
-    def _on_range_started_cb(self, speaker, utterance, begin, end):
-        begin_iter, end_iter = self.current_spoken_range
+    def _clear_current_range(self):
+        """Remove the highlight tag for the current spoken range.
+
+        The range is stored as character offsets rather than iterators,
+        because buffer mutations (e.g. replacing the text) invalidate
+        outstanding iterators. Iterators are therefore recreated from
+        the offsets each time the tag needs to be removed."""
+        begin, end = self.current_spoken_range
+        if begin is None or end is None:
+            return
         buffer = self.text_view.get_buffer()
-        if begin_iter is not None and end_iter is not None:
-            buffer.remove_tag_by_name("current-range", begin_iter, end_iter)
-        begin_iter = buffer.get_iter_at_offset(begin)
-        end_iter = buffer.get_iter_at_offset(end)
-        buffer.apply_tag_by_name("current-range", begin_iter, end_iter)
-        self.current_spoken_range = [begin_iter, end_iter]
+        buffer.remove_tag_by_name(
+            "current-range",
+            buffer.get_iter_at_offset(begin),
+            buffer.get_iter_at_offset(end),
+        )
+        self.current_spoken_range = [None, None]
+
+    def _on_range_started_cb(self, speaker, utterance, begin, end):
+        self._clear_current_range()
+        buffer = self.text_view.get_buffer()
+        buffer.apply_tag_by_name(
+            "current-range",
+            buffer.get_iter_at_offset(begin),
+            buffer.get_iter_at_offset(end),
+        )
+        # Store offsets, not iterators: they stay valid across buffer edits.
+        self.current_spoken_range = [begin, end]
 
 
 if __name__ == "__main__":
